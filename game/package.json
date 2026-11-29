@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "build": "tsc --noEmit && vite build",
+    "build:art-preview": "tsc --noEmit && vite build --mode art-preview --outDir dist-art-preview",
     "test": "node --experimental-strip-types --test src/*.test.ts"
   },
   "dependencies": {
