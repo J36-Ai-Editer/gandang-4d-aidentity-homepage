@@ -81,6 +81,8 @@ Cafe24 배포 구성은 aidentity-web/nginx-game-auth.conf에 있습니다. 활�
 
 ## 간당간당4D · 장터와 연못
 
+![한옥 장터와 연못, 광장을 산책하는 동물들](art-preview/market-and-pond.webp)
+
 기존 마을의 기준 커밋은 `aa29897`이다. 개선판은 별개의 `art-preview` 모드로 빌드한다. `npm run build:art-preview`가 만드는 디렉터리는 `dist-art-preview/`다. 개발 중에는 게임 디렉터리에서 `npm run dev -- --mode art-preview`로 실행한다. 일반 마을을 배포할 때 쓰는 디렉터리는 `dist/`다.
 
 - 광장 강아지는 인사하면 뛰고, 말과 소는 먹이를 주면 걸음을 멈추고 먹은 뒤 자기 산책길로 돌아간다. 동물에게 직접 다가가 하트 버튼을 누르거나, 멀리서 동물을 클릭해 다가갈 수 있다.
