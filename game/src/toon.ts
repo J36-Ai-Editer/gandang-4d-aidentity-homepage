@@ -8,13 +8,16 @@ import {WETLAND_ENTRY,wetlandStop} from './world3d.ts';
 import {buildShelter,shelter,chime} from './shelter.ts';
 import * as T from 'three';
 import './toon.css';
-import {BUILDINGS,BRIDGE_X,HANOK_ENTRANCE,VILLAGE_HANOK,canWalk,findRoute,riverCenter,terrainHeight,type Position} from './world3d.ts';
+import {BUILDINGS,BRIDGE_X,HANOK_ENTRANCE,VILLAGE_HANOK,addArtObstacle,canWalk,findRoute,riverCenter,terrainHeight,type Position} from './world3d.ts';
 import {buildRetreat,shrine,bell} from './retreat.ts';
 import {expandLandscape,batchStaticLandscape} from './landscape.ts';
 import {connectVillageAudio} from './village-audio.ts';
+import type {VillageArt, ArtTarget} from './village-art.ts';
 
 const $ = <E extends HTMLElement>(id:string)=>document.getElementById(id) as E;
 const canvas=$<HTMLCanvasElement>('world3d');
+let villageArt:VillageArt|undefined;
+let artDestination:ArtTarget|undefined;
 const scene=new T.Scene();scene.background=new T.Color('#dce4cb');
 const walkingFog=new T.Fog('#dce4cb',80,180),mapFog=new T.Fog('#dce4cb',230,440);scene.fog=walkingFog;
 let renderer:T.WebGLRenderer;
@@ -226,8 +229,27 @@ const villagers=homes.map(([x,z],kind)=>{
  return {actor,kind,path,distanceWalked:0,index:0,direction:1,waitUntil:kind*620,greetUntil:0};
 });
 
+function nearbyArtAction(x:number,z:number){
+  const item=villageArt?.nearby(x,z);
+  if(!item)return;
+  const distance=Math.hypot(item.position.x-x,item.position.z-z);
+  const residentCloser=villagers.some(({actor})=>{
+    const p=actor.root.position;
+    return Math.hypot(p.x-x,p.z-z)<Math.min(1.6,distance);
+  });
+  return residentCloser?undefined:item;
+}
 $('greet').onclick=()=>{
  const {x,z}=player.root.position;
+ const artAction=nearbyArtAction(x,z);
+ if(artAction && villageArt){
+   artDestination?.hold?.(false);
+   artDestination=artAction.walkTo?artAction:undefined;
+   route=artAction.walkTo?findRoute(player.root.position,artAction.walkTo):[];
+   marker.visible=false;
+   if(!artAction.walkTo){villageArt.activate(artAction,player.root.position);waveAt=performance.now();}
+   return;
+ }
  if(forest.interact({x,z},performance.now())||wetland.interact({x,z})){waveAt=performance.now();return;}
  if(near(chime,x,z,1.65)){rest.ring();return;}
  if(near(shelter,x,z,4.5)){rest.toggle();return;}
@@ -317,6 +339,12 @@ const seats=[
   {x:shelter.x,z:shelter.z-1.45,height:.67},
   {x:-2.5,z:10,height:.52}
 ];
+if(import.meta.env.MODE==='art-preview'){
+  canvas.dataset.artPreview='loading';
+  void import('./village-art.ts').then(async ({openVillageArt})=>{
+    villageArt=await openVillageArt(scene,canvas,seats,addArtObstacle,villagers.map(v=>v.actor.root));
+  }).catch(()=>{canvas.dataset.artPreview='partial';});
+}
 const bench=seats[1];
 box(1.85,.14,.53,palette.trim,scene,bench.x,.45,bench.z);
 for(const side of [-1,1])box(.16,.4,.38,palette.wood,scene,bench.x+side*.66,.2,bench.z);
@@ -365,12 +393,20 @@ canvas.onpointerdown=e=>{
     if(!raycaster.ray.intersectPlane(plane,hit))return;
   }
   const houseHit=villageHanok && raycaster.intersectObject(villageHanok,true)[0];
-  const target=houseHit && houseHit.distance<=raycaster.ray.origin.distanceTo(hit)
+  const groundDistance=raycaster.ray.origin.distanceTo(hit);
+  artDestination?.hold?.(false);
+  artDestination=villageArt?.pick(raycaster,Math.min(houseHit?.distance??Infinity,groundDistance)+.015);
+  if(artDestination && !artDestination.walkTo && villageArt?.withinReach(artDestination,player.root.position)){
+    route=[];marker.visible=false;villageArt.activate(artDestination,player.root.position);
+    artDestination=undefined;return;
+  }
+  const target=artDestination ? villageArt!.approach(artDestination,player.root.position) : houseHit && houseHit.distance<=groundDistance
     ? HANOK_ENTRANCE : hit;
   route=findRoute(player.root.position,target);
+  if(route.length)artDestination?.hold?.(true);
   marker.visible=route.length>0;
   if(marker.visible)marker.position.set(target.x,terrainHeight(target.x,target.z)+.07,target.z);
-  else message('건물과 연못을 피해 빈 땅을 눌러 주세요.');
+  else {artDestination=undefined;message('건물과 연못을 피해 빈 땅을 눌러 주세요.');}
 };
 const vectors:Record<string,[number,number]>={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]};
 window.addEventListener('keydown',e=>{
@@ -435,11 +471,21 @@ function animate(ms:number){const dt=Math.min((ms-before)/1000,.04);before=ms;le
   const nearBell=Math.hypot(player.root.position.x-bell.x,player.root.position.z-bell.z)<6;
   const nearStatue=Math.hypot(player.root.position.x-shrine.x,player.root.position.z-shrine.z)<7;
   const {x,z}=player.root.position;
+  if(villageArt){
+    if(pressed.size){artDestination?.hold?.(false);artDestination=undefined;}
+    if(artDestination && !route.length){
+      artDestination.hold?.(false);
+      if(villageArt.withinReach(artDestination,position)){villageArt.activate(artDestination,position);waveAt=ms;}
+      artDestination=undefined;
+    }
+    villageArt.update(dt,ms,position);
+  }
   const byChime=near(chime,x,z,1.65),byShelter=near(shelter,x,z,4.5);
   const forestKey=forestStop({x,z}),stop=wetlandStop({x,z});
   const wetlandAction=forestKey?forestActions[forestKey]:stop?wetlandActions[stop]:undefined;
-  const action=$('greet'),label=wetlandAction?.label??(byChime?'풍경 건드리기':byShelter?(rest.listening?'계곡 소리 끄기':'계곡 소리 듣기'):nearBell?'범종 울리기':nearStatue?'불상 감상 전환':'가까운 주민에게 인사하기');
-  if(action.getAttribute('aria-label')!==label){action.setAttribute('aria-label',label);action.title=label;action.querySelector('path')?.setAttribute('d',wetlandAction?.icon??(byShelter&&!byChime?'M2 8q3-4 6 0t6 0t8 0M2 15q3-4 6 0t6 0t8 0':byChime||nearBell?'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5z M10 20h4':nearStatue?'M2 12Q12 -2 22 12Q12 26 2 12Z M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0':'M20 11c0 5-8 10-8 10S4 16 4 11a4 4 0 0 1 8-2 4 4 0 0 1 8 2Z'));}
+  const artAction=nearbyArtAction(x,z);
+  const action=$('greet'),label=artAction?.label??wetlandAction?.label??(byChime?'풍경 건드리기':byShelter?(rest.listening?'계곡 소리 끄기':'계곡 소리 듣기'):nearBell?'범종 울리기':nearStatue?'불상 감상 전환':'가까운 주민에게 인사하기');
+  if(action.getAttribute('aria-label')!==label){action.setAttribute('aria-label',label);action.title=label;action.querySelector('path')?.setAttribute('d',artAction?.icon??wetlandAction?.icon??(byShelter&&!byChime?'M2 8q3-4 6 0t6 0t8 0M2 15q3-4 6 0t6 0t8 0':byChime||nearBell?'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5z M10 20h4':nearStatue?'M2 12Q12 -2 22 12Q12 26 2 12Z M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0':'M20 11c0 5-8 10-8 10S4 16 4 11a4 4 0 0 1 8-2 4 4 0 0 1 8 2Z'));}
   canvas.dataset.pineWind=wind(x,z).toFixed(2);
   forest.update(ms);wetland.update(ms);rest.animate(ms,x,z);retreat.animate(ms);animateLandscape(ms);
   guide.head.rotation.z=Math.sin(ms*.001)*.025;
