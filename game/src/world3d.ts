@@ -75,8 +75,11 @@ export const EXPANSION_BUILDINGS:Obstacle[]=[
   {x:-18,z:3,width:4,depth:2},{x:-24,z:3,width:4,depth:2},{x:19,z:6,width:4,depth:2},
   {x:-17,z:10,width:3,depth:3},{x:18,z:14,width:3,depth:2},
 ];
+const artObstacles:Array<Position & {r:number}>=[];
+export function addArtObstacle(x:number,z:number,r:number){artObstacles.push({x,z,r});}
 export function canWalk(p:Position):boolean {
   if(!Number.isFinite(p.x)||!Number.isFinite(p.z)||Math.abs(p.x)>WORLD_LIMIT||Math.abs(p.z)>WORLD_LIMIT)return false;
+  if(artObstacles.some(o=>(o.x-p.x)**2+(o.z-p.z)**2<o.r**2))return false;
   if(Math.abs(p.z-riverCenter(p.x))<riverHalfWidth(p.x)+.2&&!BRIDGE_X.some(x=>Math.abs(p.x-x)<1.55))return false;
   if(FOREST_ROCKS.some(rock=>Math.hypot(rock.x-p.x,rock.z-p.z)<rock.height*.8))return false;
   if(wetlandRadius(p.x,p.z)<1.01)return false;
